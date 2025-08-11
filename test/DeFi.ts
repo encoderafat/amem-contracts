@@ -1,6 +1,5 @@
 import { expect } from "chai";
 import { ethers } from "hardhat";
-import type { HardhatEthersHelpers } from "@nomicfoundation/hardhat-ethers/types";
 // We don't need 'Contract' or 'Signer' from ethers anymore, Hardhat provides Signers
 // and TypeChain provides the Contract types.
 import { time } from "@nomicfoundation/hardhat-network-helpers";
@@ -376,7 +375,7 @@ describe("DeFi Contracts Test Suite", function () {
             .to.be.revertedWith("Position healthy");
     });
 
-    it("Should allow liquidation when price drops, making position unhealthy", async function() {
+        it("Should allow liquidation when price drops, making position unhealthy", async function() {
       // 1. SETUP: User1 deposits 1 Token A (collateral) and borrows 1000 Token B (debt).
       // Initial State:
       // - Token A Price: $2000
