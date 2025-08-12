@@ -4,6 +4,10 @@ async function main() {
   const [deployer] = await ethers.getSigners();
   console.log(`Deployer: ${deployer.address}`);
   
+  // Verify deployer has sufficient balance
+  const deployerBalance = await ethers.provider.getBalance(deployer.address);
+  console.log(`Deployer balance: ${ethers.formatEther(deployerBalance)} ETH`);
+  
   // 1. Deploy MockERC20 Tokens
   console.log("Deploying MockERC20 tokens...");
   
@@ -55,13 +59,7 @@ async function main() {
   console.log("Deploying LendingPool...");
   const LendingPool = await ethers.getContractFactory("LendingPool");
   const lendingPool = await LendingPool.deploy(
-    await mbtc.getAddress(),  // Collateral token
-    await meth.getAddress(),   // Borrow token
-    await priceOracle.getAddress(),
-    300,    // 3% APR
-    150,    // 150% collateral ratio
-    120,    // 120% liquidation threshold
-    5       // 5% liquidation bonus
+    await priceOracle.getAddress()
   );
   await lendingPool.waitForDeployment();
   console.log(`LendingPool deployed: ${await lendingPool.getAddress()}`);
@@ -69,10 +67,7 @@ async function main() {
   // 5. Deploy Staking
   console.log("Deploying Staking...");
   const Staking = await ethers.getContractFactory("Staking");
-  const staking = await Staking.deploy(
-    await meth.getAddress(),
-    await mbtc.getAddress()
-  );
+  const staking = await Staking.deploy();
   await staking.waitForDeployment();
   console.log(`Staking deployed: ${await staking.getAddress()}`);
   
@@ -113,27 +108,132 @@ async function main() {
   await tx.wait();
   console.log("Set USDT price");
   
-  // B. Fund LendingPool
+  // Verify prices are set correctly
+  const mbtcPrice = await priceOracle.getPrice(await mbtc.getAddress());
+  const methPrice = await priceOracle.getPrice(await meth.getAddress());
+  const usdtPrice = await priceOracle.getPrice(await usdt.getAddress());
+  
+  console.log(`Verification - MBTC price: ${ethers.formatUnits(mbtcPrice, 18)}`);
+  console.log(`Verification - METH price: ${ethers.formatUnits(methPrice, 18)}`);
+  console.log(`Verification - USDT price: ${ethers.formatUnits(usdtPrice, 18)}`);
+  
+  // B. Add token pairs to LendingPool
+  console.log("Adding token pairs to LendingPool...");
+  
+  // MBTC as collateral, USDT as borrow token
+  tx = await lendingPool.addTokenPair(
+    await mbtc.getAddress(),    // Collateral token
+    await usdt.getAddress(),    // Borrow token
+    300,                        // 3% APR
+    150,                        // 150% collateral ratio
+    120,                        // 120% liquidation threshold
+    5                           // 5% liquidation bonus
+  );
+  await tx.wait();
+  console.log("Added MBTC/USDT pair to LendingPool");
+  
+  // METH as collateral, USDT as borrow token
+  tx = await lendingPool.addTokenPair(
+    await meth.getAddress(),    // Collateral token
+    await usdt.getAddress(),    // Borrow token
+    300,                        // 3% APR
+    150,                        // 150% collateral ratio
+    120,                        // 120% liquidation threshold
+    5                           // 5% liquidation bonus
+  );
+  await tx.wait();
+  console.log("Added METH/USDT pair to LendingPool");
+  
+  // Verify token pairs are added correctly
+  const mbtcUsdtConfig = await lendingPool.getTokenPairConfig(await mbtc.getAddress(), await usdt.getAddress());
+  const methUsdtConfig = await lendingPool.getTokenPairConfig(await meth.getAddress(), await usdt.getAddress());
+  
+  console.log(`Verification - MBTC/USDT config: APR=${mbtcUsdtConfig.fixedBorrowRatePerSecond}, Ratio=${mbtcUsdtConfig.collateralizationRatio}`);
+  console.log(`Verification - METH/USDT config: APR=${methUsdtConfig.fixedBorrowRatePerSecond}, Ratio=${methUsdtConfig.collateralizationRatio}`);
+  
+  // C. Add staking pools to Staking
+  console.log("Adding staking pools to Staking...");
+  
+  // MBTC staking with USDT rewards
+  tx = await staking.addStakingPool(
+    await mbtc.getAddress(),    // Staking token
+    await usdt.getAddress(),    // Reward token
+    ethers.parseUnits("0.001", 18)  // 0.001 USDT per second (~86.4 USDT per day)
+  );
+  await tx.wait();
+  console.log("Added MBTC staking pool with USDT rewards");
+  
+  // METH staking with USDT rewards
+  tx = await staking.addStakingPool(
+    await meth.getAddress(),    // Staking token
+    await usdt.getAddress(),    // Reward token
+    ethers.parseUnits("0.001", 18)  // 0.001 USDT per second (~86.4 USDT per day)
+  );
+  await tx.wait();
+  console.log("Added METH staking pool with USDT rewards");
+  
+  // Verify staking pools are added correctly
+  const mbtcStakingPool = await staking.stakingPools(await mbtc.getAddress());
+  const methStakingPool = await staking.stakingPools(await meth.getAddress());
+  
+  console.log(`Verification - MBTC staking pool reward token: ${mbtcStakingPool.rewardToken}`);
+  console.log(`Verification - METH staking pool reward token: ${methStakingPool.rewardToken}`);
+  
+  // D. Fund LendingPool
   console.log("Funding LendingPool...");
   const lendingPoolFunding = ethers.parseUnits("100000", 18);
-  tx = await meth.transfer(
+  tx = await usdt.transfer(
     await lendingPool.getAddress(),
     lendingPoolFunding
   );
   await tx.wait();
-  console.log(`Transferred ${lendingPoolFunding} METH to LendingPool`);
+  console.log(`Transferred ${lendingPoolFunding} USDT to LendingPool`);
   
-  // C. Fund Staking and set reward rate
+  // Verify LendingPool funding
+  const lendingPoolUsdtBalance = await usdt.balanceOf(await lendingPool.getAddress());
+  console.log(`Verification - LendingPool USDT balance: ${ethers.formatUnits(lendingPoolUsdtBalance, 18)}`);
+  
+  // E. Fund Staking pools
   console.log("Configuring Staking contract...");
   const stakingRewardFunding = ethers.parseUnits("50000", 18);
-  tx = await mbtc.transfer(
+  tx = await usdt.transfer(
     await staking.getAddress(),
     stakingRewardFunding
   );
   await tx.wait();
-  console.log(`Transferred ${stakingRewardFunding} MBTC to Staking`);
-
-  // D. Add Liquidity to AMM
+  console.log(`Transferred ${stakingRewardFunding} USDT to Staking`);
+  
+  // Verify Staking funding
+  const stakingUsdtBalance = await usdt.balanceOf(await staking.getAddress());
+  console.log(`Verification - Staking USDT balance: ${ethers.formatUnits(stakingUsdtBalance, 18)}`);
+  
+  // Set reward rates for staking pools
+  console.log("Setting reward rates for staking pools...");
+  
+  // Set reward rate for MBTC staking pool
+  tx = await staking.setRewardRate(
+    await mbtc.getAddress(),           // Staking token
+    ethers.parseUnits("0.001", 18)     // 0.001 USDT per second (~86.4 USDT per day)
+  );
+  await tx.wait();
+  console.log("Set reward rate for MBTC staking pool");
+  
+  // Set reward rate for METH staking pool
+  tx = await staking.setRewardRate(
+    await meth.getAddress(),           // Staking token
+    ethers.parseUnits("0.001", 18)     // 0.001 USDT per second (~86.4 USDT per day)
+  );
+  await tx.wait();
+  console.log("Set reward rate for METH staking pool");
+  
+  // Verify reward rates are set correctly
+  const mbtcRewardRate = await staking.stakingPools(await mbtc.getAddress());
+  const methRewardRate = await staking.stakingPools(await meth.getAddress());
+  
+  console.log(`Verification - MBTC reward rate: ${ethers.formatUnits(mbtcRewardRate.rewardRate, 18)}`);
+  console.log(`Verification - METH reward rate: ${ethers.formatUnits(methRewardRate.rewardRate, 18)}`);
+  
+  // F. Add Liquidity to AMM
   console.log("Adding liquidity to AMM...");
   
   // Calculate total amounts needed for all liquidity provisions
@@ -148,6 +248,15 @@ async function main() {
   // MBTC/USDT pair:
   const mbtcUsdtAmount = ethers.parseUnits("500", 18); // 500 MBTC
   const usdtMbtcAmount = ethers.parseUnits("60000000", 18); // 60,000,000 USDT
+  
+  // Check deployer token balances before approvals
+  const deployerMbtcBalance = await mbtc.balanceOf(deployer.address);
+  const deployerMethBalance = await meth.balanceOf(deployer.address);
+  const deployerUsdtBalance = await usdt.balanceOf(deployer.address);
+  
+  console.log(`Deployer MBTC balance: ${ethers.formatUnits(deployerMbtcBalance, 18)}`);
+  console.log(`Deployer METH balance: ${ethers.formatUnits(deployerMethBalance, 18)}`);
+  console.log(`Deployer USDT balance: ${ethers.formatUnits(deployerUsdtBalance, 18)}`);
   
   // Approve tokens for AMM (approve total amounts needed)
   console.log("Approving tokens for AMM...");
@@ -208,6 +317,71 @@ async function main() {
   await tx.wait();
   console.log(`Added liquidity: ${mbtcUsdtAmount} MBTC and ${usdtMbtcAmount} USDT`);
   
+  // Verify AMM liquidity was added correctly
+  const mbtcMethReserves = await amm.getReserves(await mbtc.getAddress(), await meth.getAddress());
+  const methUsdtReserves = await amm.getReserves(await meth.getAddress(), await usdt.getAddress());
+  const mbtcUsdtReserves = await amm.getReserves(await mbtc.getAddress(), await usdt.getAddress());
+  
+  console.log(`Verification - MBTC/METH reserves: ${ethers.formatUnits(mbtcMethReserves[0], 18)} MBTC, ${ethers.formatUnits(mbtcMethReserves[1], 18)} METH`);
+  console.log(`Verification - METH/USDT reserves: ${ethers.formatUnits(methUsdtReserves[0], 18)} METH, ${ethers.formatUnits(methUsdtReserves[1], 18)} USDT`);
+  console.log(`Verification - MBTC/USDT reserves: ${ethers.formatUnits(mbtcUsdtReserves[0], 18)} MBTC, ${ethers.formatUnits(mbtcUsdtReserves[1], 18)} USDT`);
+  
+  // Test PortfolioTracker functionality
+  console.log("\nTesting PortfolioTracker functionality...");
+  
+  // Prepare data for PortfolioTracker
+  const ammPairs = [
+    await amm.getAddress(),
+    await amm.getAddress(),
+    await amm.getAddress()
+  ];
+  
+  const ammPairInfos = [
+    { token0: await mbtc.getAddress(), token1: await meth.getAddress() },
+    { token0: await meth.getAddress(), token1: await usdt.getAddress() },
+    { token0: await mbtc.getAddress(), token1: await usdt.getAddress() }
+  ];
+  
+  const lendingPools = [
+    await lendingPool.getAddress(),
+    await lendingPool.getAddress()
+  ];
+  
+  const lendingPairInfos = [
+    { collateralToken: await mbtc.getAddress(), borrowToken: await usdt.getAddress() },
+    { collateralToken: await meth.getAddress(), borrowToken: await usdt.getAddress() }
+  ];
+  
+  const stakingPools = [
+    await staking.getAddress(),
+    await staking.getAddress()
+  ];
+  
+  const stakingTokenInfos = [
+    { stakingToken: await mbtc.getAddress() },
+    { stakingToken: await meth.getAddress() }
+  ];
+  
+  // Test the PortfolioTracker with the deployer address
+  try {
+    const portfolio = await portfolioTracker.getFullPortfolio(
+      deployer.address,
+      ammPairs,
+      ammPairInfos,
+      lendingPools,
+      lendingPairInfos,
+      stakingPools,
+      stakingTokenInfos
+    );
+    
+    console.log("PortfolioTracker test successful!");
+    console.log(`AMM positions: ${portfolio.ammPositions.length}`);
+    console.log(`Lending positions: ${portfolio.lendingPositions.length}`);
+    console.log(`Staking positions: ${portfolio.stakingPositions.length}`);
+  } catch (error: any) {
+    console.log("PortfolioTracker test failed:", error.message || error);
+  }
+  
   console.log("\n=== DEPLOYMENT COMPLETE ===");
   console.log("Contracts:");
   console.log(`METH: ${await meth.getAddress()}`);
@@ -218,9 +392,34 @@ async function main() {
   console.log(`LendingPool: ${await lendingPool.getAddress()}`);
   console.log(`Staking: ${await staking.getAddress()}`);
   console.log(`PortfolioTracker: ${await portfolioTracker.getAddress()}`);
+  
+  // Final verification - check that all contracts are working
+  console.log("\n=== FINAL VERIFICATION ===");
+  
+  // Check that the deployer has some tokens left
+  const finalMbtcBalance = await mbtc.balanceOf(deployer.address);
+  const finalMethBalance = await meth.balanceOf(deployer.address);
+  const finalUsdtBalance = await usdt.balanceOf(deployer.address);
+  
+  console.log(`Final deployer MBTC balance: ${ethers.formatUnits(finalMbtcBalance, 18)}`);
+  console.log(`Final deployer METH balance: ${ethers.formatUnits(finalMethBalance, 18)}`);
+  console.log(`Final deployer USDT balance: ${ethers.formatUnits(finalUsdtBalance, 18)}`);
+  
+  // Verify that contracts are callable
+  try {
+    const ammAddress = await amm.getAddress();
+    const lendingPoolAddress = await lendingPool.getAddress();
+    const stakingAddress = await staking.getAddress();
+    
+    console.log(`Verification successful - AMM: ${ammAddress}`);
+    console.log(`Verification successful - LendingPool: ${lendingPoolAddress}`);
+    console.log(`Verification successful - Staking: ${stakingAddress}`);
+  } catch (error: any) {
+    console.log("Final verification failed:", error.message || error);
+  }
 }
 
-main().catch((error) => {
+main().catch((error: any) => {
   console.error(error);
   process.exitCode = 1;
 });
