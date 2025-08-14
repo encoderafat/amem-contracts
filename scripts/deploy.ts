@@ -1,19 +1,21 @@
-import { ethers } from "hardhat";
+import { run } from "hardhat";
+const hre = require("hardhat");
 
 async function main() {
-  const [deployer] = await ethers.getSigners();
+  // Get the deployer account
+  const [deployer] = await hre.ethers.getSigners();
   console.log(`Deployer: ${deployer.address}`);
   
   // Verify deployer has sufficient balance
-  const deployerBalance = await ethers.provider.getBalance(deployer.address);
-  console.log(`Deployer balance: ${ethers.formatEther(deployerBalance)} ETH`);
+  const deployerBalance = await hre.ethers.provider.getBalance(deployer.address);
+  console.log(`Deployer balance: ${hre.ethers.formatEther(deployerBalance)} ETH`);
   
   // 1. Deploy MockERC20 Tokens
   console.log("Deploying MockERC20 tokens...");
   
-  const MockERC20 = await ethers.getContractFactory("MockERC20");
+  const MockERC20 = await hre.ethers.getContractFactory("MockERC20");
   
-  const initialMethSupply = ethers.parseUnits("10000000", 18); // 10M METH
+  const initialMethSupply = hre.ethers.parseUnits("10000000", 18); // 10M METH
   const meth = await MockERC20.deploy(
     "Mock ETH",
     "METH",
@@ -22,7 +24,7 @@ async function main() {
   await meth.waitForDeployment();
   console.log(`METH deployed: ${await meth.getAddress()}`);
   
-  const initialMbtcSupply = ethers.parseUnits("1000000", 18); // 1M MBTC
+  const initialMbtcSupply = hre.ethers.parseUnits("1000000", 18); // 1M MBTC
   const mbtc = await MockERC20.deploy(
     "Mock BTC",
     "MBTC",
@@ -31,7 +33,7 @@ async function main() {
   await mbtc.waitForDeployment();
   console.log(`MBTC deployed: ${await mbtc.getAddress()}`);
 
-  const initialUsdtSupply = ethers.parseUnits("1000000000", 18); // 1B USDT
+  const initialUsdtSupply = hre.ethers.parseUnits("1000000000", 18); // 1B USDT
   const usdt = await MockERC20.deploy(
     "USD Tether",
     "USDT",
@@ -43,21 +45,21 @@ async function main() {
   
   // 2. Deploy Price Oracle
   console.log("Deploying MultiTokenPriceOracle...");
-  const PriceOracle = await ethers.getContractFactory("MultiTokenPriceOracle");
+  const PriceOracle = await hre.ethers.getContractFactory("MultiTokenPriceOracle");
   const priceOracle = await PriceOracle.deploy();
   await priceOracle.waitForDeployment();
   console.log(`PriceOracle deployed: ${await priceOracle.getAddress()}`);
   
   // 3. Deploy AMM
   console.log("Deploying AMM...");
-  const AMM = await ethers.getContractFactory("AMM");
+  const AMM = await hre.ethers.getContractFactory("AMM");
   const amm = await AMM.deploy();
   await amm.waitForDeployment();
   console.log(`AMM deployed: ${await amm.getAddress()}`);
   
   // 4. Deploy LendingPool
   console.log("Deploying LendingPool...");
-  const LendingPool = await ethers.getContractFactory("LendingPool");
+  const LendingPool = await hre.ethers.getContractFactory("LendingPool");
   const lendingPool = await LendingPool.deploy(
     await priceOracle.getAddress()
   );
@@ -66,14 +68,14 @@ async function main() {
   
   // 5. Deploy Staking
   console.log("Deploying Staking...");
-  const Staking = await ethers.getContractFactory("Staking");
+  const Staking = await hre.ethers.getContractFactory("Staking");
   const staking = await Staking.deploy();
   await staking.waitForDeployment();
   console.log(`Staking deployed: ${await staking.getAddress()}`);
   
   // 6. Deploy PortfolioTracker
   console.log("Deploying PortfolioTracker...");
-  const PortfolioTracker = await ethers.getContractFactory("PortfolioTracker");
+  const PortfolioTracker = await hre.ethers.getContractFactory("PortfolioTracker");
   const portfolioTracker = await PortfolioTracker.deploy();
   await portfolioTracker.waitForDeployment();
   console.log(`PortfolioTracker deployed: ${await portfolioTracker.getAddress()}`);
@@ -83,9 +85,9 @@ async function main() {
   
   // A. Set prices in Oracle
   console.log("Setting token prices...");
-  const mbtcPriceUSD = ethers.parseUnits("120000", 18); // $120,000
-  const methPriceUSD = ethers.parseUnits("4000", 18);  // $4,000
-  const usdtPriceUSD = ethers.parseUnits("1", 18);     // $1
+  const mbtcPriceUSD = hre.ethers.parseUnits("120000", 18); // $120,000
+  const methPriceUSD = hre.ethers.parseUnits("4000", 18);  // $4,000
+  const usdtPriceUSD = hre.ethers.parseUnits("1", 18);     // $1
   
   let tx = await priceOracle.setPrice(
     await mbtc.getAddress(), 
@@ -113,9 +115,9 @@ async function main() {
   const methPrice = await priceOracle.getPrice(await meth.getAddress());
   const usdtPrice = await priceOracle.getPrice(await usdt.getAddress());
   
-  console.log(`Verification - MBTC price: ${ethers.formatUnits(mbtcPrice, 18)}`);
-  console.log(`Verification - METH price: ${ethers.formatUnits(methPrice, 18)}`);
-  console.log(`Verification - USDT price: ${ethers.formatUnits(usdtPrice, 18)}`);
+  console.log(`Verification - MBTC price: ${hre.ethers.formatUnits(mbtcPrice, 18)}`);
+  console.log(`Verification - METH price: ${hre.ethers.formatUnits(methPrice, 18)}`);
+  console.log(`Verification - USDT price: ${hre.ethers.formatUnits(usdtPrice, 18)}`);
   
   // B. Add token pairs to LendingPool
   console.log("Adding token pairs to LendingPool...");
@@ -158,7 +160,7 @@ async function main() {
   tx = await staking.addStakingPool(
     await mbtc.getAddress(),    // Staking token
     await usdt.getAddress(),    // Reward token
-    ethers.parseUnits("0.001", 18)  // 0.001 USDT per second (~86.4 USDT per day)
+    hre.ethers.parseUnits("0.001", 18)  // 0.001 USDT per second (~86.4 USDT per day)
   );
   await tx.wait();
   console.log("Added MBTC staking pool with USDT rewards");
@@ -167,7 +169,7 @@ async function main() {
   tx = await staking.addStakingPool(
     await meth.getAddress(),    // Staking token
     await usdt.getAddress(),    // Reward token
-    ethers.parseUnits("0.001", 18)  // 0.001 USDT per second (~86.4 USDT per day)
+    hre.ethers.parseUnits("0.001", 18)  // 0.001 USDT per second (~86.4 USDT per day)
   );
   await tx.wait();
   console.log("Added METH staking pool with USDT rewards");
@@ -181,7 +183,7 @@ async function main() {
   
   // D. Fund LendingPool
   console.log("Funding LendingPool...");
-  const lendingPoolFunding = ethers.parseUnits("100000", 18);
+  const lendingPoolFunding = hre.ethers.parseUnits("100000", 18);
   tx = await usdt.transfer(
     await lendingPool.getAddress(),
     lendingPoolFunding
@@ -191,11 +193,11 @@ async function main() {
   
   // Verify LendingPool funding
   const lendingPoolUsdtBalance = await usdt.balanceOf(await lendingPool.getAddress());
-  console.log(`Verification - LendingPool USDT balance: ${ethers.formatUnits(lendingPoolUsdtBalance, 18)}`);
+  console.log(`Verification - LendingPool USDT balance: ${hre.ethers.formatUnits(lendingPoolUsdtBalance, 18)}`);
   
   // E. Fund Staking pools
   console.log("Configuring Staking contract...");
-  const stakingRewardFunding = ethers.parseUnits("50000", 18);
+  const stakingRewardFunding = hre.ethers.parseUnits("50000", 18);
   tx = await usdt.transfer(
     await staking.getAddress(),
     stakingRewardFunding
@@ -205,7 +207,7 @@ async function main() {
   
   // Verify Staking funding
   const stakingUsdtBalance = await usdt.balanceOf(await staking.getAddress());
-  console.log(`Verification - Staking USDT balance: ${ethers.formatUnits(stakingUsdtBalance, 18)}`);
+  console.log(`Verification - Staking USDT balance: ${hre.ethers.formatUnits(stakingUsdtBalance, 18)}`);
   
   // Set reward rates for staking pools
   console.log("Setting reward rates for staking pools...");
@@ -213,7 +215,7 @@ async function main() {
   // Set reward rate for MBTC staking pool
   tx = await staking.setRewardRate(
     await mbtc.getAddress(),           // Staking token
-    ethers.parseUnits("0.001", 18)     // 0.001 USDT per second (~86.4 USDT per day)
+    hre.ethers.parseUnits("0.001", 18)     // 0.001 USDT per second (~86.4 USDT per day)
   );
   await tx.wait();
   console.log("Set reward rate for MBTC staking pool");
@@ -221,7 +223,7 @@ async function main() {
   // Set reward rate for METH staking pool
   tx = await staking.setRewardRate(
     await meth.getAddress(),           // Staking token
-    ethers.parseUnits("0.001", 18)     // 0.001 USDT per second (~86.4 USDT per day)
+    hre.ethers.parseUnits("0.001", 18)     // 0.001 USDT per second (~86.4 USDT per day)
   );
   await tx.wait();
   console.log("Set reward rate for METH staking pool");
@@ -230,48 +232,48 @@ async function main() {
   const mbtcRewardRate = await staking.stakingPools(await mbtc.getAddress());
   const methRewardRate = await staking.stakingPools(await meth.getAddress());
   
-  console.log(`Verification - MBTC reward rate: ${ethers.formatUnits(mbtcRewardRate.rewardRate, 18)}`);
-  console.log(`Verification - METH reward rate: ${ethers.formatUnits(methRewardRate.rewardRate, 18)}`);
+  console.log(`Verification - MBTC reward rate: ${hre.ethers.formatUnits(mbtcRewardRate.rewardRate, 18)}`);
+  console.log(`Verification - METH reward rate: ${hre.ethers.formatUnits(methRewardRate.rewardRate, 18)}`);
   
   // F. Add Liquidity to AMM
   console.log("Adding liquidity to AMM...");
   
   // Calculate total amounts needed for all liquidity provisions
   // MBTC/METH pair:
-  const mbtcMethAmount = ethers.parseUnits("1000", 18); // 1,000 MBTC
-  const methMbtcAmount = ethers.parseUnits("30000", 18); // 30,000 METH
+  const mbtcMethAmount = hre.ethers.parseUnits("1000", 18); // 1,000 MBTC
+  const methMbtcAmount = hre.ethers.parseUnits("30000", 18); // 30,000 METH
   
   // METH/USDT pair:
-  const methUsdtAmount = ethers.parseUnits("10000", 18); // 10,000 METH
-  const usdtMethAmount = ethers.parseUnits("40000000", 18); // 40,000,000 USDT
+  const methUsdtAmount = hre.ethers.parseUnits("10000", 18); // 10,000 METH
+  const usdtMethAmount = hre.ethers.parseUnits("40000000", 18); // 40,000,000 USDT
   
   // MBTC/USDT pair:
-  const mbtcUsdtAmount = ethers.parseUnits("500", 18); // 500 MBTC
-  const usdtMbtcAmount = ethers.parseUnits("60000000", 18); // 60,000,000 USDT
+  const mbtcUsdtAmount = hre.ethers.parseUnits("500", 18); // 500 MBTC
+  const usdtMbtcAmount = hre.ethers.parseUnits("60000000", 18); // 60,000,000 USDT
   
   // Check deployer token balances before approvals
   const deployerMbtcBalance = await mbtc.balanceOf(deployer.address);
   const deployerMethBalance = await meth.balanceOf(deployer.address);
   const deployerUsdtBalance = await usdt.balanceOf(deployer.address);
   
-  console.log(`Deployer MBTC balance: ${ethers.formatUnits(deployerMbtcBalance, 18)}`);
-  console.log(`Deployer METH balance: ${ethers.formatUnits(deployerMethBalance, 18)}`);
-  console.log(`Deployer USDT balance: ${ethers.formatUnits(deployerUsdtBalance, 18)}`);
+  console.log(`Deployer MBTC balance: ${hre.ethers.formatUnits(deployerMbtcBalance, 18)}`);
+  console.log(`Deployer METH balance: ${hre.ethers.formatUnits(deployerMethBalance, 18)}`);
+  console.log(`Deployer USDT balance: ${hre.ethers.formatUnits(deployerUsdtBalance, 18)}`);
   
   // Approve tokens for AMM (approve total amounts needed)
   console.log("Approving tokens for AMM...");
   // For MBTC, we need: mbtcMethAmount + mbtcUsdtAmount = 1,000 + 500 = 1,500
-  tx = await mbtc.approve(await amm.getAddress(), ethers.parseUnits("1500", 18));
+  tx = await mbtc.approve(await amm.getAddress(), hre.ethers.parseUnits("1500", 18));
   await tx.wait();
   console.log(`Approved 1,500 MBTC for AMM`);
   
   // For METH, we need: methMbtcAmount + methUsdtAmount = 30,000 + 10,000 = 40,000
-  tx = await meth.approve(await amm.getAddress(), ethers.parseUnits("40000", 18));
+  tx = await meth.approve(await amm.getAddress(), hre.ethers.parseUnits("40000", 18));
   await tx.wait();
   console.log(`Approved 40,000 METH for AMM`);
   
   // For USDT, we need: usdtMethAmount + usdtMbtcAmount = 40,000,000 + 60,000,000 = 100,000,000
-  tx = await usdt.approve(await amm.getAddress(), ethers.parseUnits("100000000", 18));
+  tx = await usdt.approve(await amm.getAddress(), hre.ethers.parseUnits("100000000", 18));
   await tx.wait();
   console.log(`Approved 100,000,000 USDT for AMM`);
   
@@ -322,9 +324,9 @@ async function main() {
   const methUsdtReserves = await amm.getReserves(await meth.getAddress(), await usdt.getAddress());
   const mbtcUsdtReserves = await amm.getReserves(await mbtc.getAddress(), await usdt.getAddress());
   
-  console.log(`Verification - MBTC/METH reserves: ${ethers.formatUnits(mbtcMethReserves[0], 18)} MBTC, ${ethers.formatUnits(mbtcMethReserves[1], 18)} METH`);
-  console.log(`Verification - METH/USDT reserves: ${ethers.formatUnits(methUsdtReserves[0], 18)} METH, ${ethers.formatUnits(methUsdtReserves[1], 18)} USDT`);
-  console.log(`Verification - MBTC/USDT reserves: ${ethers.formatUnits(mbtcUsdtReserves[0], 18)} MBTC, ${ethers.formatUnits(mbtcUsdtReserves[1], 18)} USDT`);
+  console.log(`Verification - MBTC/METH reserves: ${hre.ethers.formatUnits(mbtcMethReserves[0], 18)} MBTC, ${hre.ethers.formatUnits(mbtcMethReserves[1], 18)} METH`);
+  console.log(`Verification - METH/USDT reserves: ${hre.ethers.formatUnits(methUsdtReserves[0], 18)} METH, ${hre.ethers.formatUnits(methUsdtReserves[1], 18)} USDT`);
+  console.log(`Verification - MBTC/USDT reserves: ${hre.ethers.formatUnits(mbtcUsdtReserves[0], 18)} MBTC, ${hre.ethers.formatUnits(mbtcUsdtReserves[1], 18)} USDT`);
   
   // Test PortfolioTracker functionality
   console.log("\nTesting PortfolioTracker functionality...");
@@ -401,9 +403,9 @@ async function main() {
   const finalMethBalance = await meth.balanceOf(deployer.address);
   const finalUsdtBalance = await usdt.balanceOf(deployer.address);
   
-  console.log(`Final deployer MBTC balance: ${ethers.formatUnits(finalMbtcBalance, 18)}`);
-  console.log(`Final deployer METH balance: ${ethers.formatUnits(finalMethBalance, 18)}`);
-  console.log(`Final deployer USDT balance: ${ethers.formatUnits(finalUsdtBalance, 18)}`);
+  console.log(`Final deployer MBTC balance: ${hre.ethers.formatUnits(finalMbtcBalance, 18)}`);
+  console.log(`Final deployer METH balance: ${hre.ethers.formatUnits(finalMethBalance, 18)}`);
+  console.log(`Final deployer USDT balance: ${hre.ethers.formatUnits(finalUsdtBalance, 18)}`);
   
   // Verify that contracts are callable
   try {
